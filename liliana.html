@@ -18,8 +18,8 @@ body{
   color:var(--ink);
 }
 #stage{
-  position:relative;width:min(100vw,68vh);width:min(100vw,68svh);aspect-ratio:1;
-  padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation;
+  position:relative;width:min(100vw,58vh);width:min(100vw,58svh);aspect-ratio:1;
+  padding:0;border:0;background:none;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;
   -webkit-tap-highlight-color:transparent;
 }
 #stage:focus{outline:none}
@@ -29,24 +29,59 @@ canvas{position:relative;display:block;width:100%;height:100%}
   position:absolute;left:27%;right:27%;bottom:4%;height:7%;opacity:0;
   background:radial-gradient(closest-side,var(--shade),transparent);
 }
+.open #stage{cursor:grab}
+.open #stage:active{cursor:grabbing}
+#words{display:grid;justify-items:center;align-items:center}
+#words>*{grid-area:1/1}
 h1{
-  font:400 clamp(2.5rem,min(12.5vw,11vh),6.5rem)/1.25 "Pinyon Script",cursive;
-  white-space:nowrap;padding:0 .35em .1em;
-  clip-path:inset(-20% 100% -20% 0);
-  animation:write 1.8s cubic-bezier(.45,.05,.35,1) 2.3s forwards;
+  font:400 clamp(2.2rem,min(12.5vw,9.5vh),6rem)/1.25 "Pinyon Script",cursive;
+  white-space:nowrap;padding:0 .35em .1em;clip-path:inset(-20% 100% -20% 0);
 }
+.open h1{animation:write 1.8s cubic-bezier(.45,.05,.35,1) 3.1s forwards}
 @keyframes write{to{clip-path:inset(-20% 0 -20% 0)}}
-@media (prefers-reduced-motion:reduce){h1{animation:none;clip-path:none}}
+#hint,#ask{font-family:Georgia,"Noto Serif",serif}
+#hint{font-size:1.125rem;transition:opacity .3s}
+.open #hint{opacity:0}
+#ask{
+  display:grid;justify-items:center;gap:.8rem;padding:.5rem 1rem 0;min-height:6.6rem;align-content:start;
+  font-size:1.2rem;line-height:1.3;visibility:hidden;opacity:0;transform:translateY(8px);
+}
+.open #ask{visibility:visible;opacity:1;transform:none;transition:opacity .7s 5s,transform .7s 5s,visibility 0s 5s}
+#ask div{display:flex;gap:.75rem}
+#ask button{
+  font:inherit;font-size:1.05rem;min-height:2.9rem;padding:0 1.5rem;border-radius:2rem;cursor:pointer;
+  color:var(--ink);background:none;border:1.5px solid var(--ink);touch-action:manipulation;
+}
+#ask button:first-child,#ask button:active{background:var(--ink);color:var(--dark)}
+#ask button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.yes #ask div{display:none}
+.yes #ask p{font-size:1.4rem}
+#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+@media (prefers-reduced-motion:reduce){
+  .open h1{animation:none;clip-path:none}
+  .open #ask{transition:none}
+}
 </style>
 </head>
 <body>
-<button id="stage" type="button" aria-label="Spin the ring"><span id="shadow"></span><canvas id="ring"></canvas></button>
-<h1>Liliana Pacheco</h1>
+<button id="stage" type="button" aria-label="Open the ring box"><span id="shadow"></span><canvas id="ring"></canvas></button>
+<div id="words"><p id="hint">Tap to open</p><h1>Liliana Pacheco</h1></div>
+<div id="ask" aria-live="polite">
+  <p>Will you fake marry me?</p>
+  <div><button type="button">Yes</button><button type="button">Also yes</button></div>
+</div>
+<canvas id="confetti"></canvas>
 
 <script>
 /* ---------- Change these to restyle the ring ---------- */
 const CUT   = "asscher";          // "marquise", "princess" or "asscher"
 const METAL = [1.0, 0.46, 0.33];   // band color: red, green, blue (0 to 1)
+const ENGRAVING = "Liliana Is The Best";   // inside the band
+const INITIAL   = "L";   // on the lid of the box
+const VELVET    = [0.20, 0.008, 0.028];   // box color
+const LID_INK = [1.0, 0.50, 0.36];   // initial on the lid
+const AFTER_YES = "It\u2019s fake official!";
+const CONFETTI  = ["#fbe6d0","#e8a48f","#d42a48","#ffffff","#a3152f"];
 
 /* ---------- The stone: a list of flat facets [nx, ny, nz, distance] ---------- */
 const planes = [];
@@ -118,6 +153,7 @@ uniform vec2 res;
 uniform mat3 M;
 uniform vec3 pos, metal;
 uniform float size, stoneY;
+uniform sampler2D words;
 
 float blob(vec3 d, vec3 c, float inner, float outer){ return smoothstep(outer, inner, dot(d, normalize(c))); }
 
@@ -193,7 +229,8 @@ float smin(float a, float b, float k){ float h = max(k-abs(a-b),0.)/k; return mi
 
 float band(vec3 p){
   vec2 q = vec2(length(p.xy) - 1., p.z);
-  float d = length(max(abs(q) - vec2(.012,.045), 0.)) - .05;
+  float wide = mix(.045, .105, smoothstep(.35,-.55,p.y));      // slim at the stone, wide where the engraving goes
+  float d = length(max(abs(q) - vec2(.012,wide), 0.)) - .05;
   vec3 a = vec3(abs(p.x), p.y, abs(p.z));
   float g = stoneY;
 ${CUT === "marquise" ? `
@@ -222,7 +259,7 @@ void main(){
     float h = band(ro+rd*t);
     if (h < near) { near = h; tn = t; }
     if (h < .0008) { hit = true; break; }
-    t += h*.9; if (t > far) break;
+    t += h*.85; if (t > far) break;
   }
   vec3 col = vec3(0.); float alpha = 0.;
   if (hit || near < px) {
@@ -234,6 +271,10 @@ void main(){
       col = room(M*reflect(rd,n), .16) * .62 * mix(metal, vec3(1.), f*.6);
       col += metal*.04;
       col *= .55 + .45*smoothstep(0.,.35, length(p-vec3(0.,stoneY-.22,0.))-.12);
+      // Engraving: text wrapped around the inside of the band, opposite the stone
+      vec2 w = vec2(atan(p.x,-p.y)/1.9 + .5, .5 + p.z/.2375);
+      float ink = texture2D(words, w).a;
+      if (length(p.xy) < .975 && w.x > 0. && w.x < 1. && w.y > 0. && w.y < 1.) col *= 1. - .82*ink;
       alpha = hit ? 1. : 1.-near/px;       // soft edge
     }
   }
@@ -247,76 +288,247 @@ void main(){
   gl_FragColor = vec4(pow(clamp(col,0.,1.), vec3(1./2.2))*alpha, alpha);
 }`;
 
+/* ---------- The velvet box ---------- */
+const BOX = `
+precision highp float;
+uniform vec2 res;
+uniform mat3 M;
+uniform vec3 pos, velvet, metal, ink;
+uniform float size, lid, fade;
+uniform sampler2D words;
+
+float rbox(vec3 p, vec3 b, float r){ vec3 q = abs(p)-b+r; return length(max(q,0.)) + min(max(q.x,max(q.y,q.z)),0.) - r; }
+vec3 lidSpace(vec3 p){                       // undo the hinge at the back edge
+  p.z += .76; float c = cos(lid), s = sin(lid);
+  return vec3(p.x, c*p.y - s*p.z, s*p.y + c*p.z - .76);
+}
+vec2 pick(vec2 a, vec2 b){ return a.x < b.x ? a : b; }
+// x: distance, y: material (1 velvet, 2 satin, 3 metal)
+vec2 scene(vec3 p){
+  float outer = rbox(p-vec3(0.,-.33,0.), vec3(.92,.32,.76), .10), cut = rbox(p-vec3(0.,.05,0.), vec3(.80,.26,.64), .06);
+  vec2 d = vec2(max(outer,-cut), -cut > outer ? 2. : (p.y > -.045 ? 3. : 1.));
+  float pad = rbox(vec3(p.x, p.y+.17, abs(p.z)-.325), vec3(.80,.14,.315), .13);
+  d = pick(d, vec2(pad, 2.));
+  vec3 q = lidSpace(p);
+  outer = rbox(q-vec3(0.,.24,0.), vec3(.92,.23,.76), .10); cut = rbox(q-vec3(0.,.05,0.), vec3(.80,.32,.64), .08);
+  d = pick(d, vec2(max(outer,-cut), -cut > outer ? 2. : 1.));
+  return pick(d, vec2(rbox(q-vec3(0.,.02,.77), vec3(.10,.085,.03), .025), 3.));
+}
+void main(){
+  vec2 uv = (2.*gl_FragCoord.xy - res)/res.y;
+  vec3 ro = (vec3(0.,0.,7.) - pos)*M/size, rd = normalize(vec3(uv*.245,-1.))*M;
+  float t = 4., near = 1e5, tn = 4., px = .49/res.y*7./size*.5; bool hit = false;
+  for (int i=0;i<90;i++){
+    float h = scene(ro+rd*t).x;
+    if (h < near) { near = h; tn = t; }
+    if (h < .001) { hit = true; break; }
+    t += h*.9; if (t > 11.) break;
+  }
+  if (!hit && near > px) { gl_FragColor = vec4(0.); return; }
+  vec3 p = ro+rd*(hit ? t : tn); vec2 e = vec2(.002,0.);
+  vec3 n = normalize(vec3(scene(p+e.xyy).x-scene(p-e.xyy).x, scene(p+e.yxy).x-scene(p-e.yxy).x, scene(p+e.yyx).x-scene(p-e.yyx).x));
+  float m = scene(p).y, ao = 1.;
+  for (int i=1;i<4;i++) ao -= max(0., float(i)*.07 - scene(p+n*float(i)*.07).x)*1.6;
+  ao = clamp(ao,.25,1.);
+  vec3 w = M*n, r = M*reflect(rd,n);
+  float key = max(dot(w, normalize(vec3(-.45,.8,.55))),0.), rim = pow(1.-max(dot(-rd,n),0.), 2.5);
+  vec3 gold = metal*(.16 + 1.1*smoothstep(.1,.8,dot(r,normalize(vec3(-.5,.75,.45)))) + .5*smoothstep(.6,.9,dot(r,normalize(vec3(.8,.2,.5)))));
+  vec3 col;
+  if (m < 1.5) {
+    float nap = fract(sin(dot(floor(p*190.), vec3(12.99,78.23,37.72)))*43758.5);
+    col = velvet*(.30 + .62*key)*(.94+.12*nap) + (velvet*.7+.05)*rim;      // velvet glows at its edges
+    vec3 q = lidSpace(p);
+    vec2 k = vec2(q.x/.95 + .5, .5 + q.z/.95);
+    float a = texture2D(words, k).a;
+    if (q.y > .44 && k.x > 0. && k.x < 1. && k.y > 0. && k.y < 1.) col = mix(col, ink*(.45+.55*key), a);
+  } else if (m < 2.5) col = vec3(.90,.82,.72)*(.22 + .62*key + .12*rim);
+  else col = gold;
+  col *= ao;
+  col = col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
+  float alpha = (hit ? 1. : 1.-near/px)*fade;
+  gl_FragColor = vec4(pow(clamp(col,0.,1.), vec3(1./2.2))*alpha, alpha);
+}`;
+
 /* ---------- WebGL setup ---------- */
-const canvas = document.getElementById("ring"), shadow = document.getElementById("shadow");
+const $ = id => document.getElementById(id);
+const canvas = $("ring"), shadow = $("shadow"), stage = $("stage"), page = document.body;
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const gl = canvas.getContext("webgl", { alpha:true, antialias:false, premultipliedAlpha:true });
-if (gl) start();
+let spin = () => {};
+if (gl) start(); else page.classList.add("open");
 
 function start() {
-  const prog = gl.createProgram();
-  for (const [type, src] of [[gl.VERTEX_SHADER, VERT],[gl.FRAGMENT_SHADER, FRAG]]) {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
-    gl.attachShader(prog, s);
+  function program(frag) {
+    const prog = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT],[gl.FRAGMENT_SHADER, frag]]) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+      gl.attachShader(prog, s);
+    }
+    gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog);
+    const seen = {};
+    return { use: () => gl.useProgram(prog), at: n => n in seen ? seen[n] : (seen[n] = gl.getUniformLocation(prog, n)) };
   }
-  gl.linkProgram(prog); gl.useProgram(prog);
+  const ring = program(FRAG), box = program(BOX);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, "p");
-  gl.vertexAttribPointer(gl.getAttribLocation(prog,"p"), 2, gl.FLOAT, false, 0, 0);
-  const u = n => gl.getUniformLocation(prog, n);
-  const uRes = u("res"), uM = u("M"), uPos = u("pos"), uSize = u("size");
-  gl.uniform4fv(u("F"), new Float32Array(planes.flat()));
-  gl.uniform3fv(u("metal"), METAL);
-  gl.uniform1f(u("stoneY"), stoneY);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  // Lettering is drawn on a hidden 2D canvas, then wrapped onto the metal and velvet.
+  function lettering(slot, w, h, text, font, size) {
+    const c = document.createElement("canvas"), x = c.getContext("2d"); c.width = w; c.height = h;
+    do { x.font = font(size); size -= 1; } while (x.measureText(text).width > w*.86 && size > 8);
+    x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(text, w/2, h*.52);
+    gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  }
+  lettering(0, 1024, 128, ENGRAVING, s => `italic 600 ${s}px Georgia, "Noto Serif", serif`, 118);
+  const initial = () => lettering(1, 256, 256, INITIAL, s => `${s}px "Pinyon Script"`, 200);
+  initial(); document.fonts.load('200px "Pinyon Script"').then(initial);
+
+  ring.use();
+  gl.uniform4fv(ring.at("F"), new Float32Array(planes.flat()));
+  gl.uniform3fv(ring.at("metal"), METAL); gl.uniform1f(ring.at("stoneY"), stoneY); gl.uniform1i(ring.at("words"), 0);
+  box.use();
+  gl.uniform3fv(box.at("metal"), METAL); gl.uniform3fv(box.at("velvet"), VELVET); gl.uniform3fv(box.at("ink"), LID_INK); gl.uniform1i(box.at("words"), 1);
 
   let quality = Math.min(window.devicePixelRatio || 1, 2) * (window.devicePixelRatio > 1 ? 1 : 1.5);
-  function resize() {
-    const w = Math.round(canvas.clientWidth * quality);
-    if (canvas.width !== w) { canvas.width = canvas.height = w; gl.viewport(0,0,w,w); gl.uniform2f(uRes,w,w); }
+  function paint(what, { yaw, tilt, y, size, extra }) {
+    const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), d = Math.sin(tilt);
+    what.use();
+    gl.uniform2f(what.at("res"), canvas.width, canvas.height);
+    gl.uniformMatrix3fv(what.at("M"), false, [a,0,-b,  b*d,c,a*d,  b*c,-d,a*c]);
+    gl.uniform3f(what.at("pos"), 0, y, 0);
+    gl.uniform1f(what.at("size"), size);
+    for (const k in extra) gl.uniform1f(what.at(k), extra[k]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   /* ---------- Motion ---------- */
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const TILT = 1.06, TURN = -.12, INTRO = 2.6;
-  const easeOut = x => 1 - Math.pow(1 - Math.min(Math.max(x,0),1), 3.2);
-  let t0 = null, tapAt = -99, last = 0, slow = 0;
+  const TILT = 1.02, TURN = -.12, INTRO = 2.6, RISE = .7;      // seconds
+  const clamp = (x, a=0, b=1) => Math.min(Math.max(x, a), b);
+  const easeOut = x => 1 - Math.pow(1 - clamp(x), 3.2);
+  const smooth = x => { x = clamp(x); return x*x*(3-2*x); };
+  let clock = 0, openAt = null, tapAt = -99;
+  let turn = 0, lean = 0, vTurn = 0, held = false, letGoAt = -99, grip = 0;   // the visitor's hand
 
-  document.getElementById("stage").addEventListener("click", () => {
-    const t = (performance.now() - t0)/1000;
-    if (!still && t > INTRO && t - tapAt > 1.8) tapAt = t;
+  function render(t) {
+    const w = Math.round(canvas.clientWidth * quality);
+    if (canvas.width !== w) { canvas.width = canvas.height = w; gl.viewport(0,0,w,w); }
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const o = openAt === null ? -1 : still ? 99 : t - openAt, r = o - RISE;
+    let ground = 0, lift = 0;
+
+    if (r < 1.9) {                                             // the box: waits, opens, sinks away
+      const open = smooth(o/.95), gone = smooth((r-.7)/1.1);
+      const wait = o < 0 && !still ? Math.abs(Math.sin(t*1.9))*.05 : 0;
+      paint(box, { yaw: -.32*(1-open) + (o<0 && !still ? Math.sin(t*.8)*.08 : 0), tilt: .62 - .12*open,
+        y: -.02 + wait - .42*open - .22*gone, size: 1.12*(1 - .12*open - .3*gone), extra: { lid: open*1.85, fade: 1-gone } });
+      ground = 1.15*(1-gone); lift = wait;
+    }
+    if (r > 0) {
+      const appear = easeOut(r/INTRO), settled = clamp((r-INTRO+.6)/1.2), calm = settled*(1-grip);
+      let yaw = TURN - (1-appear)*Math.PI*8, y = -.02 - (1-easeOut(r/1.6))*.55, tilt = TILT;
+      if (!still) {
+        yaw += Math.sin((r-INTRO)*.8)*.24*calm;
+        y += Math.abs(Math.sin((r-INTRO+.6)*1.9))*.10*calm;     // the light bounce
+        tilt += Math.sin(r*.63)*.05*calm;
+        const k = (t - tapAt)/1.8;
+        if (k < 1) { yaw += easeOut(k)*Math.PI*4; y += Math.sin(Math.PI*Math.min(k*1.6,1))*.14; }
+      }
+      const s = Math.min(r/1.5,1), size = Math.max(1 + 2.4*Math.pow(s-1,3) + 1.4*Math.pow(s-1,2), .001);
+      paint(ring, { yaw: yaw + turn, tilt: clamp(tilt + lean, -.5, 1.8), y, size: size*(1 + .1*grip), extra: {} });
+      ground = Math.max(ground, Math.min(size,1)); lift = Math.max(y,0);
+    }
+    shadow.style.opacity = Math.min(ground,1)*(1 - lift*2.2);
+    shadow.style.transform = `scale(${ground*(1 - lift*.9)})`;
+  }
+
+  /* ---------- Touch: tap opens or spins, dragging turns the ring ---------- */
+  const ready = () => openAt !== null && (still || clock - openAt > RISE + INTRO - .4);
+  let from = null, moved = false;
+  spin = () => { if (!still && ready() && clock - tapAt > 1.8) tapAt = clock; };
+  stage.addEventListener("pointerdown", e => {
+    moved = false;
+    if (!ready() || from) return;
+    from = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    try { stage.setPointerCapture(e.pointerId); } catch {}
   });
+  stage.addEventListener("pointermove", e => {
+    if (!from || e.pointerId !== from.id) return;
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    if (!moved && Math.hypot(dx, dy) < 7) return;
+    moved = held = true;
+    const k = 4.2/stage.clientWidth;
+    turn += dx*k; lean = clamp(lean + dy*k, -1.5, .75); vTurn = dx*k*60;
+    from.x = e.clientX; from.y = e.clientY;
+  });
+  const release = e => { if (from && e.pointerId === from.id) { from = null; if (held) letGoAt = clock; held = false; } };
+  stage.addEventListener("pointerup", release);
+  stage.addEventListener("pointercancel", release);
+  stage.addEventListener("click", () => {
+    if (moved) { moved = false; return; }
+    if (openAt === null) { openAt = clock; page.classList.add("open"); stage.setAttribute("aria-label", "Ring. Tap to spin, drag to turn."); }
+    else spin();
+  });
+  stage.addEventListener("keydown", e => {
+    const d = { ArrowLeft:[-.25,0], ArrowRight:[.25,0], ArrowUp:[0,-.2], ArrowDown:[0,.2] }[e.key];
+    if (d && ready()) { e.preventDefault(); turn += d[0]; lean = clamp(lean+d[1], -1.5, .75); letGoAt = clock; }
+  });
+  function hand(dt) {
+    const away = held || clock - letGoAt < 2.2;
+    grip += ((away ? 1 : 0) - grip)*Math.min(1, dt*4);
+    if (held) { vTurn *= Math.exp(-dt*10); return; }
+    turn += vTurn*dt; vTurn *= Math.exp(-dt*2.4);              // keeps gliding after a flick
+    if (!away) {                                               // then drifts back to face you
+      const home = Math.round(turn/(2*Math.PI))*2*Math.PI, k = 1 - Math.exp(-dt*2.2);
+      turn += (home - turn)*k; lean -= lean*k;
+    }
+  }
 
-  function pose(t) {
-    const appear = easeOut(t/INTRO), settled = Math.min(Math.max((t-INTRO+.6)/1.2,0),1);
-    let yaw = TURN - (1-appear)*Math.PI*8 + Math.sin((t-INTRO)*.8)*.26*settled;
-    let y = -.02 + Math.abs(Math.sin((t-INTRO+.6)*1.9))*.10*settled;          // the light bounce
-    const k = (t - tapAt)/1.8;
-    if (k < 1) { yaw += easeOut(k)*Math.PI*4; y += Math.sin(Math.PI*Math.min(k*1.6,1))*.16; }
-    const s = Math.min(t/1.5,1), size = 1 + 2.4*Math.pow(s-1,3) + 1.4*Math.pow(s-1,2);  // pops slightly past full size
-    return { yaw, y, size: Math.max(size,.001), tilt: TILT + Math.sin(t*.63)*.05*settled };
-  }
-  function draw({ yaw, y, size, tilt }) {
-    const a = Math.cos(yaw), b = Math.sin(yaw), c = Math.cos(tilt), d = Math.sin(tilt);
-    // turn around the vertical, after leaning the stone toward the viewer
-    gl.uniformMatrix3fv(uM, false, [a,0,-b,  b*d,c,a*d,  b*c,-d,a*c]);
-    gl.uniform3f(uPos, 0, y, 0);
-    gl.uniform1f(uSize, size);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    shadow.style.opacity = Math.min(size,1) * (1 - y*2.2);
-    shadow.style.transform = `scale(${size*(1 - y*.9)})`;
-  }
+  let last = 0, slow = 0;
   function frame(now) {
-    if (t0 === null) t0 = now;
-    const dt = now - last; last = now;
+    const ms = now - last; last = now;
     // Slower phones: lower the resolution a little rather than stutter.
-    if (dt > 26 && dt < 400) { if (++slow > 12 && quality > .8) { quality *= .82; slow = 0; } } else slow = Math.max(0, slow-.5);
-    resize();
-    draw(pose((now - t0)/1000));
+    if (ms > 26 && ms < 400) { if (++slow > 12 && quality > 1.05) { quality *= .82; slow = 0; } } else slow = Math.max(0, slow-.5);
+    const dt = Math.min(ms/1000, .1); clock += dt;
+    hand(dt); render(clock);
     requestAnimationFrame(frame);
   }
-  if (still) { const once = () => { resize(); draw({ yaw:TURN, y:0, size:1, tilt:TILT }); }; once(); addEventListener("resize", once); }
-  else requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- The question ---------- */
+for (const b of document.querySelectorAll("#ask button")) b.addEventListener("click", () => {
+  page.classList.add("yes");
+  document.querySelector("#ask p").textContent = AFTER_YES;
+  spin(); if (!still) confetti();
+});
+
+function confetti() {
+  const c = $("confetti"), x = c.getContext("2d"), d = Math.min(devicePixelRatio || 1, 2);
+  const W = c.width = innerWidth*d, H = c.height = innerHeight*d, u = Math.min(W, H*.7);
+  const bits = Array.from({ length: 190 }, (_, i) => {
+    const side = i%2 ? 1 : -1, a = -Math.PI/2 - side*(.12 + Math.random()*.6), v = u*(1.7 + Math.random()*2.6);
+    return { x: W/2 + side*W*.42, y: H*.95, vx: Math.cos(a)*v, vy: Math.sin(a)*v*1.15, s: u*(.012+Math.random()*.014),
+      r: Math.random()*6, vr: (Math.random()-.5)*12, f: Math.random()*6, c: CONFETTI[i%CONFETTI.length], round: i%5 === 0 };
+  });
+  let last = performance.now(), end = last + 9000;
+  (function fall(now) {
+    const dt = Math.min((now-last)/1000, .05); last = now; x.clearRect(0,0,W,H);
+    for (const b of bits) {
+      b.vx *= Math.exp(-dt*1.3); b.vy = b.vy*Math.exp(-dt*1.3) + u*.95*dt;
+      b.x += (b.vx + Math.sin(now/300+b.f)*u*.06)*dt; b.y += b.vy*dt; b.r += b.vr*dt; b.f += dt*7;
+      x.save(); x.translate(b.x,b.y); x.rotate(b.r); x.scale(1, b.round ? 1 : Math.cos(b.f)); x.fillStyle = b.c;
+      if (b.round) { x.beginPath(); x.arc(0,0,b.s*.5,0,7); x.fill(); } else x.fillRect(-b.s/2,-b.s*.32,b.s,b.s*.64);
+      x.restore();
+    }
+    if (now < end) requestAnimationFrame(fall); else x.clearRect(0,0,W,H);
+  })(last);
 }
 </script>
 </body>
