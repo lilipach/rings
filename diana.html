@@ -85,13 +85,13 @@ h1{
   <img id="cert" alt="Certificate of Fake Marriage for Ana Lucero Cueva, Diana Stelmakh and Liliana Pacheco">
   <div><button type="button" id="save">Save certificate</button><button type="button" id="close">Close</button></div>
 </dialog>
-<script src="certificate.js"></script>
+<script src="certificate.js?v=2"></script>
 
 <script>
 /* ---------- Change these to restyle the ring ---------- */
 const CUT   = "princess";          // "marquise", "princess" or "asscher"
 const METAL = [0.66, 0.70, 0.76];   // band color: red, green, blue (0 to 1)
-const ENGRAVING = "Diana — dee-AH-nah";   // inside the band
+const ENGRAVING = "Diana — dee-AH-nah";   // inside the band; *stars* make a word bold and underlined
 const INITIAL   = "D";   // on the lid of the box
 const VELVET    = [0.12, 0.42, 0.015];   // box color
 const LID_INK = [0.95, 0.97, 1.0];   // initial on the lid
@@ -393,15 +393,24 @@ function start() {
   // Lettering is drawn on a hidden 2D canvas, then wrapped onto the metal and velvet.
   function lettering(slot, w, h, text, font, size) {
     const c = document.createElement("canvas"), x = c.getContext("2d"); c.width = w; c.height = h;
-    do { x.font = font(size); size -= 1; } while (x.measureText(text).width > w*.86 && size > 8);
-    x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(text, w/2, h*.52);
+    const parts = text.split("*").map((s, i) => ({ s, strong: i%2 === 1 }));     // every second piece was in *stars*
+    const wide = p => { x.font = font(size, p.strong, parts.length > 1); return x.measureText(p.s).width; };
+    let total;
+    do { size -= 1; total = parts.reduce((sum, p) => sum + wide(p), 0); } while (total > w*.86 && size > 8);
+    x.textBaseline = "middle";
+    let left = (w - total)/2;
+    for (const p of parts) {
+      const pw = wide(p); x.fillText(p.s, left, h*.52);
+      if (p.strong) x.fillRect(left - size*.02, h*.52 + size*.40, pw, size*.085);
+      left += pw;
+    }
     gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   }
-  lettering(0, 1024, 128, ENGRAVING, s => `italic 600 ${s}px Georgia, "Noto Serif", serif`, 118);
+  lettering(0, 1024, 128, ENGRAVING, (s, strong, mixed) => `italic ${strong ? 900 : mixed ? 400 : 600} ${s}px Georgia, "Noto Serif", serif`, 118);
   const initial = () => lettering(1, 256, 256, INITIAL, s => `${s}px "Pinyon Script"`, 200);
   initial(); document.fonts.load('200px "Pinyon Script"').then(initial);
 
